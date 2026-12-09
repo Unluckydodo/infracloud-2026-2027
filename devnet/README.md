@@ -96,8 +96,8 @@ Testen op de server: `bash prep_venv.sh`
 
 ## 4. Netwerkinfrastructuur
 
-Configureer router-1 met [network/router_config.ios](network/router_config.ios). Kijk eerst met `show running-config` wat al ingesteld is.
-- **Dynamic NAT (PAT):** `ip nat inside source list 1 interface Ethernet0/0 overload` geeft het LAN internettoegang.
+Het geïmporteerde lab heeft op router-1 al Dynamic NAT (PAT) en Static PAT voor 5050→50505 en 22→2222. Enkel 5555→55555 moet nog toegevoegd worden: zie [network/router_config.ios](network/router_config.ios). Kijk eerst met `show running-config | include nat` wat al ingesteld is.
+- **Dynamic NAT (PAT):** `ip nat inside source list NAT_INSIDE interface Ethernet0/0 overload` geeft het LAN internettoegang.
 - **Static PAT:** `ip nat inside source static tcp 10.123.0.254 5050 interface Ethernet0/0 50505` (en 55555 en 2222).
 
 Controleren:

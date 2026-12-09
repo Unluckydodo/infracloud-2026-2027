@@ -1,7 +1,7 @@
 ! ============================================================
 ! router-1 - CML-lab "ThousandEyes-Splunk_Flask_App_Docker"
 !
-!   [External Connector]  (System Bridge -> LABVM / fysiek netwerk)
+!   [ext-conn-1]  External Connector (System Bridge)
 !            |  Ethernet0/0  DHCP  (outside, extern bereikbaar IP)
 !        [router-1]   Dynamic NAT (PAT) + Static PAT
 !            |  Ethernet0/1  10.123.0.1/24  (inside)
@@ -10,67 +10,71 @@
 !  server-1    client-1      ubuntu-te
 !  .252        .253 (Alpine)  .254  (Flask / Docker)
 !
-! Eerst controleren wat al geconfigureerd is:
-!   show running-config
-!   show ip interface brief
+! Login router-1: cisco / cisco
 ! ============================================================
+!
+! ---- REEDS AANWEZIG in de labconfiguratie (enkel controleren) ----
+!
+! interface Ethernet0/0
+!  description EXTERNAL - DHCP
+!  ip address dhcp
+!  ip nat outside
+! interface Ethernet0/1
+!  description INTERNAL - SW2 - 10.123.0.0/24
+!  ip address 10.123.0.1 255.255.255.0
+!  ip nat inside
+! ip route 0.0.0.0 0.0.0.0 dhcp
+!
+! 1. Dynamic NAT (PAT / NAT overload): internettoegang voor 10.123.0.0/24
+! ip access-list standard NAT_INSIDE
+!  10 permit 10.123.0.0 0.0.0.255
+! ip nat inside source list NAT_INSIDE interface Ethernet0/0 overload
+!
+! 2. Static PAT (port forwarding) naar ubuntu-te 10.123.0.254
+!    (poort 5050 is in CML gereserveerd -> extern 50505)
+! ip nat inside source static tcp 10.123.0.254 5050 interface Ethernet0/0 50505
+! ip nat inside source static tcp 10.123.0.254 22   interface Ethernet0/0 2222
+! ip nat inside source static tcp 10.123.0.254 80   interface Ethernet0/0 8080
+! ip nat inside source static tcp 10.123.0.254 443  interface Ethernet0/0 8443
+!
+! ---- TOE TE VOEGEN: Static PAT voor flask_app_login (HTTPS 5555) ----
 enable
 configure terminal
-!
-! --- Interfaces ---
-interface Ethernet0/0
- description OUTSIDE - External Connector
- ip address dhcp
- ip nat outside
- no shutdown
-exit
-interface Ethernet0/1
- description INSIDE - LAN 10.123.0.0/24
- ip address 10.123.0.1 255.255.255.0
- ip nat inside
- no shutdown
-exit
-!
-! --- 1. Dynamic NAT (PAT / NAT overload) ---
-! Alle interne hosts gaan naar internet met het outside-IP van router-1
-! (nodig voor apt, pip, git clone, docker pull en de weer-API).
-access-list 1 permit 10.123.0.0 0.0.0.255
-ip nat inside source list 1 interface Ethernet0/0 overload
-!
-! --- 2. Static PAT (port forwarding) naar ubuntu-te ---
-! Poort 5050 is in de CML-omgeving gereserveerd -> extern 50505 gebruiken.
-!   extern <router-IP>:50505 -> 10.123.0.254:5050  (flask_app)
-!   extern <router-IP>:55555 -> 10.123.0.254:5555  (flask_app_login, HTTPS)
-!   extern <router-IP>:2222  -> 10.123.0.254:22    (SSH voor deployment vanuit LABVM)
-ip nat inside source static tcp 10.123.0.254 5050 interface Ethernet0/0 50505
 ip nat inside source static tcp 10.123.0.254 5555 interface Ethernet0/0 55555
-ip nat inside source static tcp 10.123.0.254 22   interface Ethernet0/0 2222
-!
 end
 write memory
 !
-! --- Verificatie ---
-! show ip interface brief          -> extern IP van Ethernet0/0 (DHCP)
-! show ip nat translations         -> statische en dynamische vertalingen
-! show ip nat statistics
-! ping 8.8.8.8 source Ethernet0/1  -> internettoegang vanuit het LAN
+! ---- Verificatie ----
+show ip interface brief
+show running-config | include nat
+show ip nat translations
+! ping 8.8.8.8 source Ethernet0/1   -> internettoegang vanuit het LAN
+!
+! Extern bereikbaar (vervang <router-IP> door het DHCP-adres van Ethernet0/0):
+!   http://<router-IP>:50505    -> flask_app
+!   https://<router-IP>:55555   -> flask_app_login
+!   ssh -p 2222 cisco@<router-IP>  -> ubuntu-te (deployment vanuit LABVM)
 !
 ! ------------------------------------------------------------
-! OPTIONEEL - extra security: enkel de nodige poorten van buitenaf toelaten.
-! Let op: test eerst zonder ACL; een te strenge ACL kan DHCP of je eigen
-! toegang blokkeren.
+! INDIEN NAT NIET AANWEZIG IS (ander lab): volledige configuratie
 !
-! ip access-list extended OUTSIDE-IN
-!  permit tcp any any eq 50505
-!  permit tcp any any eq 55555
-!  permit tcp any any eq 2222
-!  permit tcp any any established
-!  permit udp any eq domain any
-!  permit udp any eq bootps any eq bootpc
-!  permit icmp any any echo-reply
-!  permit icmp any any unreachable
-!  permit icmp any any time-exceeded
-!  deny   ip any any log
+! configure terminal
 ! interface Ethernet0/0
-!  ip access-group OUTSIDE-IN in
+!  ip address dhcp
+!  ip nat outside
+!  no shutdown
+! interface Ethernet0/1
+!  ip address 10.123.0.1 255.255.255.0
+!  ip nat inside
+!  no shutdown
+! exit
+! ip access-list standard NAT_INSIDE
+!  10 permit 10.123.0.0 0.0.0.255
+! exit
+! ip nat inside source list NAT_INSIDE interface Ethernet0/0 overload
+! ip nat inside source static tcp 10.123.0.254 5050 interface Ethernet0/0 50505
+! ip nat inside source static tcp 10.123.0.254 5555 interface Ethernet0/0 55555
+! ip nat inside source static tcp 10.123.0.254 22   interface Ethernet0/0 2222
+! end
+! write memory
 ! ------------------------------------------------------------
