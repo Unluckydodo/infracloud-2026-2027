@@ -12,7 +12,7 @@ from flask import Flask, render_template, request
 microweb_app = Flask(__name__)
 
 # Versienummer: verhoog dit om "wijzigen -> pushen -> opnieuw deployen" te demonstreren.
-APP_VERSION = "1.0"
+APP_VERSION = "1.1"
 
 # Standaardlocatie: Brussel (aan te passen via ?city=..&lat=..&lon=..)
 DEFAULT_CITY = os.environ.get("CITY", "Brussel")
