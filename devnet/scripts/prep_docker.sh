@@ -15,7 +15,7 @@ mkdir -p "$BASE/data"
 
 echo "== [prep-docker] 2. Docker en git installeren indien nodig"
 if ! command -v docker >/dev/null; then
-  sudo apt-get update -y
+  sudo apt-get update -y || echo "   (waarschuwing: apt-get update gaf fouten, ga verder)"
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
 else
   echo "   Docker is al geïnstalleerd: $(docker --version)"

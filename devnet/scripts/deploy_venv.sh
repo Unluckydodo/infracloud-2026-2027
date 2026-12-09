@@ -17,7 +17,7 @@ export BASE="${BASE:-$HOME/flaskapps}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 # git is nodig om de code op te halen (prep installeert de rest)
-command -v git >/dev/null || { sudo apt-get update -y && sudo apt-get install -y git; }
+command -v git >/dev/null || { sudo apt-get update -y || true; sudo apt-get install -y git; }
 
 echo "== 1. Laatste versie ophalen uit $REPO_URL"
 if [ -d "$REPO_DIR/.git" ]; then

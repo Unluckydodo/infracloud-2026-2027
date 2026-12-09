@@ -78,3 +78,17 @@ show ip nat translations
 ! end
 ! write memory
 ! ------------------------------------------------------------
+
+! ---------------------------------------------------------------------------
+! DevNet CML-sandbox (toegepast op 9 december): de System Bridge geeft geen
+! DHCP, dus E0/0 krijgt een vast adres in het sandbox-netwerk 10.10.20.0/24.
+! ---------------------------------------------------------------------------
+! configure terminal
+!  no ip route 0.0.0.0 0.0.0.0 dhcp
+!  interface Ethernet0/0
+!   ip address 10.10.20.180 255.255.255.0
+!   no shutdown
+!  exit
+!  ip route 0.0.0.0 0.0.0.0 10.10.20.254
+! end
+! write memory

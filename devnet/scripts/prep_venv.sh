@@ -22,7 +22,7 @@ for p in git curl python3 python3-venv python3-pip; do
 done
 if [ -n "$MISSING" ]; then
   echo "   installeren:$MISSING"
-  sudo apt-get update -y
+  sudo apt-get update -y || echo "   (waarschuwing: apt-get update gaf fouten, ga verder)"
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y $MISSING
 else
   echo "   alles aanwezig"

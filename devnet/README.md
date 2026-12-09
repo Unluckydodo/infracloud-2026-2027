@@ -29,6 +29,16 @@ LABVM ── External Connector ── E0/0 (DHCP) router-1  Dynamic NAT (PAT) +
 | `<router-IP>:55555` | `10.123.0.254:5555` | flask_app_login (HTTPS) |
 | `<router-IP>:2222` | `10.123.0.254:22` | SSH, voor de deployment vanuit LABVM |
 
+### In de DevNet CML-sandbox (getest op 9 december)
+
+De System Bridge van de sandbox geeft geen DHCP en blokkeert DNS naar 8.8.8.8/1.1.1.1. Daarom:
+
+- **router-1 E0/0:** vast adres `10.10.20.180/24`, `ip route 0.0.0.0 0.0.0.0 10.10.20.254` (i.p.v. DHCP). **`<router-IP>` = `10.10.20.180`.**
+- **ubuntu-te DNS:** `208.67.222.222` / `208.67.220.220` (OpenDNS) in `/etc/netplan/*.yaml`, daarna `sudo netplan apply`.
+- **apt:** OpenDNS blokkeert `security.ubuntu.com`, dus `sudo sed -i 's#http://security.ubuntu.com#http://archive.ubuntu.com#g' /etc/apt/sources.list.d/*.sources`.
+
+Testresultaat vanaf de pc (via VPN, extern via de router): `sh scripts/test_e2e.sh 10.10.20.180 50505 55555` → **13 geslaagd, 0 mislukt**.
+
 ## Inhoud van de repository
 
 ```
