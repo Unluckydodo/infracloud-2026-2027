@@ -1,203 +1,283 @@
-# Infrastructure & Cloud: Automated Deployment of Flask Applications
+# Automated Deployment of Flask Applications
 
-Gebaseerd op het lesmateriaal *CCNA Network Automation Workshop: Python VENV & Docker* en de code van
-[yroosel/PythonExperiments/flask_app](https://github.com/yroosel/PythonExperiments/tree/main/flask_app).
+Twee Flask-applicaties die vanuit GitHub automatisch gedeployed worden op de Linux-server **ubuntu-te** in CML:
+**deel 1** met een Python virtual environment (venv), **deel 2** met Docker-containers.
+Gebaseerd op de opdracht *Automated Deployment of Flask Applications*, de presentatie *Python VENV, Flask & Docker Experiments*
+en [yroosel/PythonExperiments](https://github.com/yroosel/PythonExperiments/tree/main/flask_app).
 
-| App | Poort | Functionaliteit |
+## De applicaties
+
+| App | Poort (server) | Extern (Static PAT) | Functionaliteit |
+|---|---|---|---|
+| `flask_app` | 5050 (HTTP) | **50505** | IP-gateway van de client, datum en tijd (live klok), landkaart (OpenStreetMap), actueel weerbericht (Open-Meteo API), versienummer. Pagina's: `/`, `/time`, `/map`, `/weather`, `/health` |
+| `flask_app_login` | 5555 (HTTPS) | **55555** | API `/signup/v1`, `/login/v1` (plaintext, onveilig), `/signup/v2`, `/login/v2` (salted hash), `/delete/all`. Webapp: `/signup`, `/login`, `/account` (account_created, last_login, num_logins), `/password`, `/logout` |
+
+## Netwerk (CML-lab "ThousandEyes-Splunk_Flask_App_Docker")
+
+```
+LABVM ── External Connector ── E0/0 (DHCP) router-1  Dynamic NAT (PAT) + Static PAT
+                                       E0/1 10.123.0.1/24
+                                            │
+                                     SW2 10.123.0.251
+                         ┌──────────────────┼──────────────────┐
+                 server-1 .252      client-1 .253 (Alpine)   ubuntu-te .254 (Flask/Docker)
+```
+
+| Extern (router-1 E0/0) | Intern | Doel |
 |---|---|---|
-| `flask_app` (Lab 6.2.7) | 5050 (HTTP) | IP-gateway van de client, huidige datum en tijd (live klok), landkaart (Leaflet/OpenStreetMap), actueel weerbericht (Open-Meteo API). Pagina's: `/`, `/time`, `/map`, `/weather` |
-| `flask_app_login` (Lab 6.5.10) | 5555 (HTTPS, self-signed) | API `/signup/v1` en `/login/v1` (plaintext), `/signup/v2` en `/login/v2` (salted hash), `/delete/all`. Webapp: `/signup`, `/login`, `/account` (account_created, last_login, num_logins), `/password` (wachtwoord wijzigen), `/logout` |
+| `<router-IP>:50505` | `10.123.0.254:5050` | flask_app (5050 is gereserveerd in CML) |
+| `<router-IP>:55555` | `10.123.0.254:5555` | flask_app_login (HTTPS) |
+| `<router-IP>:2222` | `10.123.0.254:22` | SSH, voor de deployment vanuit LABVM |
+
+## Inhoud van de repository
 
 ```
-.
-├── flask_app/
-│   ├── flask_app.py, static/style.css, templates/, requirements.txt, Dockerfile
-├── flask_app_login/
-│   ├── flask_app_login.py, static/, templates/, requirements.txt, Dockerfile
-│   ├── test_script_flask_app_login.sh     curl-testscript (zoals in de les)
-│   └── test_client_flask_app_login.py     hetzelfde script in Python (requests)
-├── docker-compose.yml
+devnet/
+├── flask_app/          flask_app.py, templates/, static/, requirements.txt, Dockerfile, .dockerignore
+├── flask_app_login/    flask_app_login.py, templates/, static/, requirements.txt, Dockerfile, .dockerignore
+│                       test_script_flask_app_login.sh (curl)  test_client_flask_app_login.py (requests)
 ├── scripts/
-│   ├── run_venv_local.sh    A: venv op de LABVM
-│   ├── prepare_server.sh    preparation script (software + firewall)
-│   ├── deploy_venv.sh       B: GitHub → venv + systemd op de CML-server
-│   ├── deploy_docker.sh     C: GitHub → Docker-containers op de CML-server
-│   └── test_e2e.sh          end-to-end tests vanaf een client
-└── network/
-    ├── router_config.ios    CML-router: NAT, port forwarding, ACL, SSH
-    └── server_netplan.yaml  statisch IP voor de Ubuntu-server
+│   ├── run_venv_local.sh     LABVM: beide apps lokaal in een venv starten
+│   ├── prep_venv.sh          DEEL 1 prep-script (folders, venv, dependencies)
+│   ├── deploy_venv.sh        DEEL 1 deployment (GitHub → prep → apps starten in venv)
+│   ├── prep_docker.sh        DEEL 2 prep-script (Docker installeren, starten, testen)
+│   ├── deploy_docker.sh      DEEL 2 deployment (prep → GitHub → build → oude containers weg → run)
+│   ├── deploy_from_labvm.sh  start deel 1 of deel 2 VANUIT LABVM via SSH
+│   └── test_e2e.sh           end-to-end test (intern en extern)
+├── network/
+│   ├── router_config.ios     router-1: Dynamic NAT (PAT) + Static PAT
+│   └── server_netplan.yaml   IP-configuratie ubuntu-te (ter controle)
+└── docker-compose.yml        alternatief: beide containers met één commando
 ```
+Niet in GitHub (`.gitignore`): `venv/`, databases (`*.db`), `.env` en sleutels.
 
 ---
 
-## Stap 1: Voorbereiding deployment met LABVM (A: Python venv)
+# Deel 1: Python venv
 
-Automatisch:
+## 1. Voorbereiden en testen in LABVM
+
+Manuele deployment in een Python venv:
+```bash
+git clone https://github.com/Unluckydodo/infracloud-2026-2027.git
+cd infracloud-2026-2027/devnet/flask_app
+python3 -m venv venv                 # virtual environment aanmaken
+source venv/bin/activate             # activeren (enkel voor de huidige shell)
+pip install -r requirements.txt      # dependencies installeren
+python flask_app.py                  # → http://localhost:5050
+deactivate
+```
+Doe hetzelfde in `flask_app_login`: `python flask_app_login.py` start op `https://localhost:5555`. Je krijgt een certificaatwaarschuwing (self-signed), die mag je accepteren.
+
+Je kunt beide apps ook in één keer starten:
 ```bash
 bash scripts/run_venv_local.sh
 ```
-Handmatig (om uit te leggen bij de evaluatie):
+De login-app testen terwijl ze draait:
 ```bash
-cd flask_app
-python3 -m venv venv              # virtual environment aanmaken
-source venv/bin/activate          # activeren (source = in de huidige shell)
-pip install -r requirements.txt   # dependencies installeren
-python flask_app.py               # http://<ip>:5050
-deactivate
+bash flask_app_login/test_script_flask_app_login.sh      # curl
+python flask_app_login/test_client_flask_app_login.py    # Python requests
 ```
-```bash
-cd flask_app_login
-python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
-python flask_app_login.py         # https://<ip>:5555
-```
-Testen terwijl de app draait:
-```bash
-bash flask_app_login/test_script_flask_app_login.sh          # curl
-python flask_app_login/test_client_flask_app_login.py        # Python requests
-```
-`pip freeze > requirements.txt` legt de exacte versies vast. Op het doelsysteem installeer je ze met `pip install -r requirements.txt`.
 
-## Stap 2: GitHub-repository
+## 2. GitHub-repository
 
-De code staat in de map `devnet/` van
-**https://github.com/Unluckydodo/infracloud-2026-2027**.
-```bash
-git clone https://github.com/Unluckydodo/infracloud-2026-2027.git
-cd infracloud-2026-2027/devnet
-```
-De repo moet **public** zijn, zodat de server kan clonen zonder wachtwoord. `.gitignore` houdt `venv/`, `*.db` en `.env` uit de repository.
+https://github.com/Unluckydodo/infracloud-2026-2027, map `devnet/`. De repository bevat de bronbestanden, de templates en static-bestanden, de `requirements.txt` per app, de scripts en deze README.
 
-## Stap 3: Preparation script
+## 3. Preparation script: `scripts/prep_venv.sh`
 
-```bash
-# Op de CML-server
-curl -O https://raw.githubusercontent.com/Unluckydodo/infracloud-2026-2027/main/devnet/scripts/prepare_server.sh
-curl -O https://raw.githubusercontent.com/Unluckydodo/infracloud-2026-2027/main/devnet/scripts/deploy_venv.sh
-curl -O https://raw.githubusercontent.com/Unluckydodo/infracloud-2026-2027/main/devnet/scripts/deploy_docker.sh
-sudo bash prepare_server.sh            # voormiddag (venv)
-sudo bash prepare_server.sh --docker   # namiddag (Docker)
-```
-Dit script installeert git, python3-venv, ufw en ssh (en optioneel docker en docker compose), maakt de service-gebruiker `flask` aan en zet de firewall op: 22, 5050 en 5555 zijn toegelaten, al het andere inkomende verkeer wordt geweigerd.
+1. installeert git, python3, python3-venv en python3-pip als ze ontbreken
+2. maakt de folders `~/flaskapps/{venv,logs,run,data}`
+3. maakt per app een venv in `~/flaskapps/venv/<app>` (buiten de repo)
+4. installeert Flask en de overige dependencies uit `requirements.txt`
+5. zet de firewall (ufw) open voor 22, 5050 en 5555
+6. controleert het resultaat (versies, venvs)
 
-## Stap 4: Netwerkinfrastructuur in CML
+Testen op de server: `bash prep_venv.sh`
 
-1. Importeer het CML-lab, of bouw: External Connector → Router → Switch → Ubuntu-server (+ eventueel een client).
-2. Router: plak [network/router_config.ios](network/router_config.ios) en pas de interfacenamen en IP-adressen aan het lab aan.
-3. Server: statisch IP met [network/server_netplan.yaml](network/server_netplan.yaml) → `sudo netplan apply`.
-4. Controle vanaf de server: `ping 8.8.8.8` en `curl -I https://github.com`.
+## 4. Netwerkinfrastructuur
 
-## Stap 5a: Deployment automatiseren (voormiddag: venv + systemd)
+Configureer router-1 met [network/router_config.ios](network/router_config.ios). Kijk eerst met `show running-config` wat al ingesteld is.
+- **Dynamic NAT (PAT):** `ip nat inside source list 1 interface Ethernet0/0 overload` geeft het LAN internettoegang.
+- **Static PAT:** `ip nat inside source static tcp 10.123.0.254 5050 interface Ethernet0/0 50505` (en 55555 en 2222).
+
+Controleren:
+- op de router: `show ip nat translations` en `show ip interface brief`, waar je ook het externe IP vindt
+- op ubuntu-te: `ping 8.8.8.8` en `curl -I https://github.com`
+
+## 5. Deployment automatiseren (vanuit LABVM)
 
 ```bash
-sudo bash deploy_venv.sh
+bash scripts/deploy_from_labvm.sh venv <router-extern-IP>        # via Static PAT 2222
+# of als LABVM rechtstreeks in het LAN zit:
+bash scripts/deploy_from_labvm.sh venv 10.123.0.254 22
 ```
-Wat dit script doet:
-- de repo clonen of updaten in `/opt/infracloud` (de apps staan in `/opt/infracloud/devnet`)
-- per app een venv aanmaken
-- elke app draaien als **systemd-service** onder de niet-root gebruiker `flask`, zodat ze automatisch herstart, ook na een reboot
-- `SECRET_KEY` bewaren in `/etc/flaskapps.env` (chmod 600)
+Dit kopieert `prep_venv.sh` en `deploy_venv.sh` naar de server en voert ze uit via SSH:
+1. de **laatste versie** ophalen uit GitHub (`git clone`, of bij een volgende keer `git fetch` + `reset`)
+2. het **prep-script** uitvoeren
+3. een eventuele vorige versie stoppen (via de PID-files)
+4. **beide apps starten in hun venv** met `nohup … &`, met de logs in `~/flaskapps/logs/` en de PID in `~/flaskapps/run/`
+5. controleren met `ss -lntp` en `curl /health`
 
-Controleren: `systemctl status flask_app flask_app_login` en `journalctl -u flask_app_login -f`.
+Stoppen: `kill $(cat ~/flaskapps/run/flask_app.pid)`.
+`nohup` zorgt dat de app blijft draaien als je de SSH-sessie sluit. Een venv hoeft niet "actief" te blijven: het script start de Python van de venv rechtstreeks.
 
-## Stap 5b: Deployment automatiseren (namiddag: Docker)
+## 6. End-to-end testing
 
-```bash
-sudo bash deploy_docker.sh
-```
-Wat dit script doet:
-- de venv-services stoppen
-- de repo clonen in `/opt/infracloud-docker` en naar de map `devnet` gaan
-- `docker compose up -d --build` uitvoeren, wat twee images bouwt en twee containers start
+| Test | Commando |
+|---|---|
+| Apps actief op de server | `ss -lntp \| grep -E '5050\|5555'`, `cat ~/flaskapps/logs/flask_app.log` |
+| Intern (vanaf ubuntu-te) | `curl http://localhost:5050` |
+| Intern (vanaf client-1, Alpine) | `sudo apk add curl lynx`, dan `sh test_e2e.sh 10.123.0.254` of `lynx http://10.123.0.254:5050` |
+| Extern (vanaf LABVM) | `sh scripts/test_e2e.sh <router-extern-IP> 50505 55555` of in de browser `http://<router-IP>:50505` |
 
-Handmatig, zoals in de les:
-```bash
-cd flask_app
-docker build -t flask_app:latest .                   # mind the dot
-docker run -d -p 5050:5050 --name flask_app flask_app:latest
-docker image history flask_app:latest                 # lagen van het image
-docker container ls ; docker logs flask_app ; docker exec -it flask_app sh
-```
-De login-database staat in het volume `login_data`, zodat ze blijft bestaan als de container opnieuw wordt aangemaakt.
-
-## Stap 6: End-to-end testing
-
-Vanaf de LABVM of een client in CML:
-```bash
-bash scripts/test_e2e.sh <IP-server-of-outside-IP-router>
-python flask_app_login/test_client_flask_app_login.py <IP>
-```
-`test_e2e.sh` test:
-- `flask_app`: bereikbaarheid, datum/tijd, weer en kaart
+`test_e2e.sh` doet 13 controles:
+- flask_app: bereikbaarheid, weer en kaart
 - de API: v1 en v2 signup en login, en een fout wachtwoord
-- de webapp: signup, login met het account (num_logins), het wachtwoord wijzigen en toegang zonder login
-
-Test ook in de browser vanaf een laptop of gsm. Bij `https://<ip>:5555` verschijnt een certificaatwaarschuwing (self-signed); die mag je accepteren.
+- de webapp: signup, login, account, wachtwoord wijzigen en toegang zonder login
 
 ---
+
+# Deel 2: Docker
+
+## 1. Voorbereiden en testen: Docker in LABVM
+
+Elke app heeft een eigen `Dockerfile` en `.dockerignore`. Manueel:
+```bash
+cd devnet/flask_app
+docker build -t flask_app-image .                        # mind the dot
+docker run -d --name flask_app -p 5050:5050 flask_app-image
+
+cd ../flask_app_login
+docker build -t flask_app_login-image .
+docker run -d --name flask_app_login -p 5555:5555 -e SECRET_KEY=test \
+       -v login_data:/home/flask_app_login/data flask_app_login-image
+
+docker ps                       # beide containers actief?
+curl http://localhost:5050/health
+curl -k https://localhost:5555/health
+docker logs flask_app ; docker image history flask_app-image
+docker rm -f flask_app flask_app_login                  # opruimen
+```
+Een alternatief voor beide containers samen is `SECRET_KEY=test docker compose up -d --build`.
+
+**Uitleg bij de Dockerfile:**
+- `FROM python:3.12-slim`: een licht basisimage met Python.
+- `WORKDIR`: de werkmap in de container.
+- `COPY requirements.txt` + `RUN pip install --no-cache-dir -r requirements.txt`: eerst de dependencies, zodat die laag gecachet wordt.
+- `COPY` van de code, templates en static.
+- `USER appuser`: de container draait niet als root.
+- `EXPOSE`: documenteert de poort, maar publiceert ze niet. Dat doet `-p`.
+- `CMD ["python", "flask_app.py"]`: het commando dat de container start.
+
+## 2. GitHub-repository aanpassen
+
+Dezelfde repository als deel 1, aangevuld met de Dockerfiles, de `.dockerignore`-bestanden, `docker-compose.yml`, `prep_docker.sh`, `deploy_docker.sh` en deze README.
+
+## 3. Preparation script: `scripts/prep_docker.sh`
+
+1. maakt de folders aan
+2. installeert Docker (`docker.io`) en git als ze ontbreken
+3. activeert en start de Docker-service (`systemctl enable --now docker`)
+4. controleert of Docker werkt met `docker info` en `docker run --rm hello-world`
+5. zet de firewall (ufw) open
+
+## 4. Netwerkinfrastructuur
+
+- **Router:** dezelfde Dynamic NAT (PAT) en Static PAT als in deel 1. Omdat we dezelfde poorten gebruiken, blijft de router ongewijzigd.
+- **Port mapping op de server:** `-p 5050:5050` en `-p 5555:5555` (hostpoort:containerpoort).
+- **De keten:** `<router-IP>:50505` → Static PAT → `10.123.0.254:5050` → Docker port mapping → container:5050.
+
+## 5. Deployment automatiseren (vanuit LABVM)
+
+```bash
+bash scripts/deploy_from_labvm.sh docker <router-extern-IP>
+```
+Wat het script op de server doet:
+1. het **prep-script** uitvoeren
+2. de **laatste versie** ophalen uit GitHub
+3. de **Docker-images bouwen** (`flask_app-image`, `flask_app_login-image`)
+4. de **vorige containers stoppen en verwijderen**, en ook de venv-versie van deel 1, omdat die dezelfde poort bezet
+5. de **nieuwe containers starten** met `-p` (port mapping), `--restart unless-stopped`, de `SECRET_KEY` en een volume voor de database
+6. controleren met `docker ps` en `curl /health`
+
+Het script kun je zo vaak uitvoeren als je wilt: elke run vervangt de containers door de nieuwste versie.
+
+## 6. End-to-end testing
+
+1. **Containers actief:** `sudo docker ps`, `sudo docker logs flask_app`, `sudo docker container port flask_app`
+2. **Intern:** vanaf client-1 `sh test_e2e.sh 10.123.0.254`
+3. **Extern:** vanaf LABVM `sh scripts/test_e2e.sh <router-IP> 50505 55555`
+4. **Wijzigen → pushen → opnieuw deployen:**
+   ```bash
+   # in LABVM, in de map devnet van je clone
+   sed -i 's/APP_VERSION = "1.0"/APP_VERSION = "1.1"/' flask_app/flask_app.py
+   git commit -am "flask_app versie 1.1" && git push
+   bash scripts/deploy_from_labvm.sh docker <router-extern-IP>
+   curl http://<router-extern-IP>:50505/health    # → "version": "1.1"
+   ```
+   De nieuwe versie staat ook bovenaan elke pagina ("flask_app versie 1.1").
+
+---
+
+## Vergelijking venv en Docker
+
+| Handeling | Python venv | Docker |
+|---|---|---|
+| Omgeving maken | `python3 -m venv` | `docker build` |
+| Dependencies | `pip install -r requirements.txt` | `RUN pip install` in de Dockerfile |
+| Isolatie | enkel Python-pakketten | bestandssysteem, processen, netwerk, dependencies |
+| Starten op de achtergrond | `nohup python app.py &` | `docker run -d` |
+| Logs | logbestand | `docker logs` |
+| Stoppen | `kill PID` | `docker stop` / `docker rm -f` |
+| Poort | rechtstreeks op de server | port mapping `-p 5050:5050` |
+| Portabiliteit | beperkt | hoog |
 
 ## Security-maatregelen
 
 | Laag | Maatregel |
 |---|---|
-| Router | ACL `OUTSIDE-IN`: enkel 5050, 5555, SSH en antwoordverkeer; NAT verbergt het interne netwerk; SSH v2 in plaats van telnet |
-| Server | ufw default deny incoming; apps draaien als niet-root gebruiker `flask`; systemd-hardening |
-| Docker | containers draaien als `appuser` (niet root); slim base image; healthchecks. **Let op:** Docker schrijft eigen iptables-regels, waardoor gepubliceerde poorten **ufw omzeilen**. De router-ACL is dus de echte buitengrens. |
-| App | HTTPS (TLS) voor de login-app; v2-wachtwoorden met een **random salt per gebruiker + PBKDF2-HMAC-SHA256 (200 000 iteraties)**; constant-time vergelijking (`hmac.compare_digest`); **geparametriseerde SQL-queries**; HttpOnly- en SameSite-cookies; `SECRET_KEY` buiten de code |
+| Router | NAT verbergt het interne netwerk; alleen de nodige poorten worden doorgestuurd. Een optionele ACL staat in `router_config.ios` |
+| Server | ufw laat alleen 22, 5050 en 5555 binnen. **Let op:** Docker schrijft eigen iptables-regels, waardoor gepubliceerde poorten ufw omzeilen |
+| Docker | containers draaien als `appuser` (niet root); slim base image; healthcheck |
+| App | HTTPS voor de login-app; v2-wachtwoorden met een **random salt per gebruiker + PBKDF2-HMAC-SHA256 (200 000 iteraties)**; `hmac.compare_digest`; **geparametriseerde SQL-queries**; HttpOnly-cookies; `SECRET_KEY` en database niet in GitHub |
 
-### Vraag uit de les: is deze code veilig tegen SQL-injectie?
+**Is de code uit de les veilig tegen SQL-injectie?**
+De slide bouwt de query met `.format()`: `"... VALUES ('{0}', '{1}')".format(username, password)`. Dat is **niet veilig**: invoer zoals `' OR '1'='1` of `x'); DROP TABLE USER_PLAIN; --` verandert de query. Deze code gebruikt overal placeholders (`?`), waardoor de invoer altijd als data behandeld wordt.
 
-De versie op de slide bouwt de query met `.format()`:
-```python
-"INSERT INTO USER_PLAIN (USERNAME, PASSWORD) VALUES ('{0}' , '{1}')".format(username, password)
-```
-Die is **niet veilig**: de invoer wordt rechtstreeks in de SQL-tekst geplakt. Een username zoals `x', 'y'); DROP TABLE USER_PLAIN; --` verandert de query. Bij een login-query lukt het inloggen zonder wachtwoord met `' OR '1'='1`.
-
-Deze code gebruikt overal **placeholders** (`?`) met een aparte parametertuple. SQLite behandelt de invoer dan altijd als data, nooit als SQL, en is dus veilig.
-
-### Waarom salt en niet enkel SHA-256 (v2 van de docent)?
-
-- Met gewone SHA-256 krijgen gelijke wachtwoorden dezelfde hash, en die zijn op te zoeken in rainbow tables.
-- Een random salt per gebruiker maakt elke hash uniek.
-- PBKDF2 met veel iteraties maakt brute force traag.
-- Bij elke wachtwoordwijziging wordt een nieuwe salt gegenereerd.
+**Waarom een salt en niet enkel SHA-256?** Met gewone SHA-256 krijgen gelijke wachtwoorden dezelfde hash, en die zijn op te zoeken in rainbow tables. Een salt per gebruiker en PBKDF2 met veel iteraties maken dat onmogelijk en brute force traag.
 
 ---
 
-## Reflectievragen
+## Afsluitende reflectievragen
 
 **1. Wat zijn de verschillen tussen een virtual environment en een container?**
-Een venv isoleert enkel de **Python-pakketten**. Het OS, de Python-interpreter (een symlink naar de interpreter van de host), systeembibliotheken, het netwerk en het bestandssysteem worden gedeeld met de host.
-Een container isoleert een **volledige userspace** via Linux-**namespaces** (pid, net, mnt, uts, ipc, user) en beperkt resources via **cgroups**. Hij heeft een eigen bestandssysteem (UnionFS-lagen), een eigen Python-versie en systeembibliotheken, en een eigen IP-adres. Alleen de kernel wordt gedeeld met de host.
-Kort gezegd: "Python virtual environments are incomplete, no system libraries" (S. Hykes). Een venv werkt alleen voor Python, een container werkt voor elke stack.
+Een venv isoleert enkel de **Python-pakketten**. Het OS, de Python-interpreter (een symlink naar die van de host), systeembibliotheken, het netwerk en het bestandssysteem worden gedeeld met de host.
+Een container isoleert een **volledige userspace** via Linux-**namespaces** (pid, net, mnt, uts, ipc, user) en beperkt resources via **cgroups**. Hij heeft een eigen bestandssysteem (image-lagen), een eigen Python-versie en systeembibliotheken, en een eigen IP-adres. Alleen de kernel wordt gedeeld.
+Een venv werkt alleen voor Python; een container werkt voor elke toepassing.
 
 **2. Welke voordelen biedt Docker voor een reproduceerbare deployment?**
-- Het image bevat alles (OS-laag, interpreter, dependencies, code): bouw één keer en draai het overal (portable).
-- Het Dockerfile en docker-compose.yml beschrijven de infrastructuur als code, onder versiebeheer in GitHub.
-- Images zijn versieerbaar (tags), te delen via een registry (Docker Hub), en terugrollen is eenvoudig. Een image is immutable.
-- Er zijn geen conflicten tussen apps op dezelfde host (isolatie).
-- Snel opstarten, lightweight (gedeelde kernel), eenvoudig te schalen, en dezelfde omgeving voor dev, test en productie.
-- De build-cache hergebruikt ongewijzigde lagen, wat snelle rebuilds geeft.
+- Het image bevat alles: OS-laag, interpreter, dependencies en code. Bouw één keer en draai het overal.
+- De Dockerfile is infrastructure as code, onder versiebeheer in GitHub.
+- Images zijn versieerbaar (tags), immutable en te delen via een registry, en terugrollen is eenvoudig.
+- Er zijn geen conflicten tussen apps op dezelfde host.
+- `docker run -d`, `--restart`, `docker logs` en `docker stop` geven standaard lifecycle management, zonder `nohup` en PID-files.
 
 **3. Welke software moet op de Linux-server geïnstalleerd zijn?**
-- venv-aanpak: `git`, `python3`, `python3-venv`, `python3-pip`. Flask, requests en cryptography komen in de venv. Daarnaast `ufw` en `openssh-server`; systemd is standaard aanwezig.
-- Docker-aanpak: `git`, de **Docker engine** (`docker.io`) en **docker compose**. Python en Flask zitten in het image en zijn niet nodig op de host.
+- venv: `git`, `python3`, `python3-venv`, `python3-pip`. Flask, requests en cryptography komen in de venv.
+- Docker: `git` en de **Docker Engine** (`docker.io`). Python en Flask zitten in het image.
+- Voor beide: `openssh-server` voor de deployment vanuit LABVM, en optioneel `ufw` en `curl`.
 
 **4. Hoe verloopt het netwerkverkeer van een externe client tot de Flask-applicatie in een container?**
-1. De client stuurt een request naar `https://<outside-IP-router>:5555`.
-2. De router controleert de ACL `OUTSIDE-IN` (5555 is toegelaten). Static NAT/PAT vertaalt het doeladres naar `192.168.10.10:5555`.
-3. Het pakket gaat via de switch naar de Ubuntu-server.
-4. Op de server (iptables/nftables) vertaalt de **Docker DNAT-regel** `host:5555` naar `172.17.x.x:5555` op de `docker0`-bridge.
-5. Via een veth-paar komt het pakket aan in de **net namespace** van de container.
-6. Flask luistert op `0.0.0.0:5555`, voert de TLS-handshake uit en verwerkt het request.
-7. Het antwoord gaat dezelfde weg terug: MASQUERADE op de host en NAT terugvertaald op de router.
-
-In de app is dit zichtbaar via `request.remote_addr` ("Called via IP Gateway").
+1. De client stuurt een request naar `http://<router-1 extern IP>:50505`.
+2. router-1 (Static PAT) vertaalt het doeladres naar `10.123.0.254:5050` en stuurt het via E0/1 en SW2 naar ubuntu-te.
+3. Docker (iptables DNAT, port mapping `-p 5050:5050`) vertaalt het naar het container-IP `172.17.x.x:5050` op de `docker0`-bridge.
+4. Via een veth-paar komt het pakket aan in de **net namespace** van de container, waar Flask luistert op `0.0.0.0:5050`.
+5. Het antwoord gaat dezelfde weg terug: Docker MASQUERADE en de NAT-terugvertaling op router-1.
 
 **5. Welke deploymentmethode is het meest geschikt om meerdere applicaties op verschillende servers te deployen?**
-**Containers (Docker)**, gecombineerd met automatisering. Images worden één keer gebouwd en naar een registry gepusht, en elke server doet een `docker pull` en `run`.
-- Op één host beheert **Docker Compose** meerdere containers, netwerken en volumes declaratief.
-- Over meerdere servers gebruik je een orchestrator zoals **Kubernetes** (of Docker Swarm) voor scheduling, scaling, load balancing en self-healing.
-- Daarbij komt een CI/CD-pipeline (bv. GitHub Actions) en/of Ansible.
+**Docker (containers)**, met automatisering. Images worden één keer gebouwd en naar een registry gepusht, en elke server doet `docker pull` en `docker run`.
+- Op één host: **Docker Compose**.
+- Over meerdere servers: een orchestrator zoals **Kubernetes** (of Docker Swarm) voor scheduling, scaling, load balancing en self-healing.
+- Daarbij komt een CI/CD-pipeline (GitHub Actions) of Ansible.
 
-Venv-deployments zijn minder geschikt, omdat elke server dan dezelfde OS- en Python-versie moet hebben en afzonderlijk geconfigureerd moet worden.
+Venv-deployments vragen per server dezelfde OS- en Python-versie, en zijn moeilijker te reproduceren.

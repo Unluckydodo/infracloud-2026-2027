@@ -11,6 +11,9 @@ from flask import Flask, render_template, request
 
 microweb_app = Flask(__name__)
 
+# Versienummer: verhoog dit om "wijzigen -> pushen -> opnieuw deployen" te demonstreren.
+APP_VERSION = "1.0"
+
 # Standaardlocatie: Brussel (aan te passen via ?city=..&lat=..&lon=..)
 DEFAULT_CITY = os.environ.get("CITY", "Brussel")
 DEFAULT_LAT = float(os.environ.get("LAT", "50.8503"))
@@ -89,9 +92,14 @@ def weather():
                            weather=get_weather(lat, lon))
 
 
+@microweb_app.context_processor
+def inject_version():
+    return {"app_version": APP_VERSION}
+
+
 @microweb_app.route("/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "app": "flask_app", "version": APP_VERSION}
 
 
 if __name__ == "__main__":
