@@ -55,8 +55,14 @@ done
 echo "== 5. Nieuwe containers starten (port mapping host:container)"
 [ -f "$BASE/secret_key" ] || { python3 -c 'import secrets; print(secrets.token_hex(32))' > "$BASE/secret_key"; chmod 600 "$BASE/secret_key"; }
 
+# Staat api.open-meteo.com vast in /etc/hosts van de server (bv. omdat de DNS
+# van de CML-sandbox die naam blokkeert), geef dat dan ook aan de container.
+ADD_HOST=()
+OM_IP=$(awk '$2=="api.open-meteo.com"{print $1; exit}' /etc/hosts)
+[ -n "$OM_IP" ] && ADD_HOST=(--add-host "api.open-meteo.com:$OM_IP")
+
 sudo docker run -d --name flask_app --restart unless-stopped \
-  -p 5050:5050 \
+  -p 5050:5050 "${ADD_HOST[@]}" \
   flask_app-image:latest >/dev/null
 
 sudo docker run -d --name flask_app_login --restart unless-stopped \

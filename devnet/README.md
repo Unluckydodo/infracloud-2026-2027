@@ -35,6 +35,7 @@ De System Bridge van de sandbox geeft geen DHCP en blokkeert DNS naar 8.8.8.8/1.
 
 - **router-1 E0/0:** vast adres `10.10.20.180/24`, `ip route 0.0.0.0 0.0.0.0 10.10.20.254` (i.p.v. DHCP). **`<router-IP>` = `10.10.20.180`.**
 - **ubuntu-te DNS:** `208.67.222.222` / `208.67.220.220` (OpenDNS) in `/etc/netplan/*.yaml`, daarna `sudo netplan apply`.
+- **Weer-API:** OpenDNS blokkeert ook `api.open-meteo.com`. Oplossing: `echo "157.90.83.168 api.open-meteo.com" | sudo tee -a /etc/hosts`; `deploy_docker.sh` geeft die regel via `--add-host` door aan de container.
 - **apt:** OpenDNS blokkeert `security.ubuntu.com`, dus `sudo sed -i 's#http://security.ubuntu.com#http://archive.ubuntu.com#g' /etc/apt/sources.list.d/*.sources`.
 
 Testresultaat vanaf de pc (via VPN, extern via de router): `sh scripts/test_e2e.sh 10.10.20.180 50505 55555` → **13 geslaagd, 0 mislukt**.
