@@ -5,6 +5,7 @@
 # Start:  bash labvm/nieuw_lab.sh                -> router krijgt 10.10.20.180
 #         bash labvm/nieuw_lab.sh 10.10.20.181   -> ander extern IP voor de router
 #         (extra opties zoals --pauze gaan door naar alles_uitvoeren.sh)
+# Gebruiker en wachtwoord in het nieuwe lab: cisco / cisco (Enter bij de vraag)
 # Stappen:
 #   1. inloggen op CML (10.10.20.161) - je typt zelf je CML-gebruiker en -wachtwoord
 #   2. een wachtwoord kiezen voor de gebruiker cisco in het nieuwe lab
@@ -55,8 +56,9 @@ fi
 echo "      OK"
 
 titel "2. Wachtwoord voor de gebruiker cisco in het nieuwe lab"
-echo "      (router-1, SW2 en ubuntu-te; enkel letters, cijfers, . _ -)"
-read -r -s -p "      wachtwoord: " LAB_PW; echo
+echo "      (router-1, SW2 en ubuntu-te; Enter = cisco)"
+read -r -s -p "      wachtwoord [cisco]: " LAB_PW; echo
+LAB_PW="${LAB_PW:-cisco}"
 if ! [[ "$LAB_PW" =~ ^[A-Za-z0-9._-]{4,}$ ]]; then
     echo "      FOUT: minstens 4 tekens, enkel letters, cijfers, . _ -"; exit 1
 fi
