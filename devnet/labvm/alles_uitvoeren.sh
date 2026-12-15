@@ -43,6 +43,19 @@ stap() {
     if [ "$PAUZE" = 1 ]; then read -r -p "Druk op Enter om te starten..." _; fi
 }
 
+# probeer: een stap tot 3 keer uitvoeren. Valt de VPN even weg ("Connection
+# reset by peer"), dan lukt het de volgende keer alsnog. Dat mag, want alle
+# scripts mogen meerdere keren na elkaar draaien.
+probeer() {
+    for poging in 1 2 3; do
+        "$@" && return 0
+        echo "      !! mislukt (poging $poging/3) - opnieuw over 20 s (VPN-onderbreking?)"
+        sleep 20
+    done
+    echo "      FOUT: 3 keer mislukt: $*"
+    exit 1
+}
+
 # ------------------------------------------------------------
 stap "0/7  Voorbereiding (sandbox mag volledig gewist zijn)"
 
@@ -87,7 +100,7 @@ ssh_tty "bash ~/fix_sandbox.sh $METEO_IP --redirect-443"
 
 # ------------------------------------------------------------
 stap "1/7  Deel 1 - deployment met venv"
-bash labvm/deploy_venv.sh
+probeer bash labvm/deploy_venv.sh
 
 titel "Welke externe poort heeft de login-app?"
 if curl -sk -m 10 -o /dev/null "https://$ROUTER_IP:$EXT_LOGIN_PORT/health"; then
@@ -107,22 +120,22 @@ else
 fi
 
 stap "2/7  Deel 1 - testen van buitenaf (http://$ROUTER_IP:$EXT_APP_PORT, https://$ROUTER_IP:$EXT_LOGIN_PORT)"
-sh labvm/test_e2e.sh "$ROUTER_IP" "$EXT_APP_PORT" "$EXT_LOGIN_PORT"
+probeer sh labvm/test_e2e.sh "$ROUTER_IP" "$EXT_APP_PORT" "$EXT_LOGIN_PORT"
 
 stap "3/7  Deel 2 - deployment met Docker (venv-apps worden eerst gestopt)"
-bash labvm/deploy_docker.sh
+probeer bash labvm/deploy_docker.sh
 
 stap "4/7  Deel 2 - testen van buitenaf"
-sh labvm/test_e2e.sh "$ROUTER_IP" "$EXT_APP_PORT" "$EXT_LOGIN_PORT"
+probeer sh labvm/test_e2e.sh "$ROUTER_IP" "$EXT_APP_PORT" "$EXT_LOGIN_PORT"
 
 stap "5/7  Persistente data (account overleeft een nieuwe deployment)"
-bash labvm/test_persistentie.sh $PERS_OPTIE
+probeer bash labvm/test_persistentie.sh $PERS_OPTIE
 
 stap "6/7  Gebruikers in de database (wachtwoord-hash ingekort)"
-bash labvm/show_db.sh
+probeer bash labvm/show_db.sh
 
 stap "7/7  Status: draait de server de laatste versie van GitHub?"
-bash labvm/status.sh
+probeer bash labvm/status.sh
 
 echo
 echo "============================================================"

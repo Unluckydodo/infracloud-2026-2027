@@ -32,6 +32,6 @@ CODE_DIR="$REPO_DIR/devnet"         # map met flask_app, flask_app_login, server
 # --- Hulpfuncties ---
 # ssh_srv:  commando uitvoeren op de server
 # ssh_tty:  idem, maar met terminal (-t), zodat sudo een wachtwoord kan vragen
-ssh_srv() { ssh -p "$SSH_PORT" -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new "$SSH_USER@$SERVER" "$@"; }
-ssh_tty() { ssh -t -p "$SSH_PORT" -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new "$SSH_USER@$SERVER" "$@"; }
+ssh_srv() { ssh -p "$SSH_PORT" -o ConnectTimeout=10 -o ServerAliveInterval=15 -o StrictHostKeyChecking=accept-new "$SSH_USER@$SERVER" "$@"; }
+ssh_tty() { ssh -t -p "$SSH_PORT" -o ConnectTimeout=10 -o ServerAliveInterval=15 -o StrictHostKeyChecking=accept-new "$SSH_USER@$SERVER" "$@"; }
 titel()   { echo; echo "===== $*"; }
