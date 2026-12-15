@@ -40,7 +40,8 @@ BACKUP=$(ssh_srv "ls -t ~/flask_data/backup/users_docker_*.db | head -1")
 echo "      backup die we straks terugzetten: $BACKUP"
 
 titel "B2. Container én volume verwijderen (alle accounts weg!)"
-ssh_tty "sudo docker rm -f flask-app-login && sudo docker volume rm flask_login_data && bash $CODE_DIR/server/run_containers.sh"
+# eerst beide containers weg (stop_containers.sh), dan het volume, dan beide opnieuw starten
+ssh_tty "bash $CODE_DIR/server/stop_containers.sh && sudo docker volume rm flask_login_data && bash $CODE_DIR/server/run_containers.sh"
 sleep 5
 echo "      login na docker volume rm: $(login)"
 

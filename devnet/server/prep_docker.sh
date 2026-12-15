@@ -38,7 +38,7 @@ echo "      docker-service: $(systemctl is-active docker)"
 
 echo "===== [prep_docker] 4. Werking van Docker controleren"
 sudo docker info --format '      Docker {{.ServerVersion}}: {{.Containers}} containers, {{.Images}} images'
-sudo docker run --rm hello-world | grep -m1 "Hello from Docker"
+sudo docker run --rm hello-world > /tmp/hello.txt && grep "Hello from Docker" /tmp/hello.txt
 
 echo "===== [prep_docker] 5. Geheime sleutel (SECRET_KEY)"
 if [ ! -f "$DATA/secret_key" ]; then
