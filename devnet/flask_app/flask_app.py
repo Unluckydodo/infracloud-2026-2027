@@ -103,4 +103,6 @@ def health():
 
 
 if __name__ == "__main__":
-    microweb_app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5050)))
+    # host 0.0.0.0: luisteren op alle netwerkkaarten (nodig in een container en voor
+    # externe toegang). debug=False: geen reloader (die start 2 processen -> PID klopt niet).
+    microweb_app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5050)), debug=False)

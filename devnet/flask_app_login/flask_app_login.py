@@ -26,7 +26,12 @@ app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_NAME = os.environ.get("DB_PATH", os.path.join(BASE_DIR, "data", "user.db"))
+# Databasepad via omgevingsvariabele DATABASE_PATH (standaard: data/users.db naast de app).
+# Bij deployment staat de database BUITEN de code-map (venv) of in een Docker-volume,
+# zodat accounts een nieuwe deployment overleven.
+DB_NAME = (os.environ.get("DATABASE_PATH")
+           or os.environ.get("DB_PATH")          # oude naam, blijft werken
+           or os.path.join(BASE_DIR, "data", "users.db"))
 PBKDF2_ITERATIONS = 200_000
 
 
@@ -294,4 +299,7 @@ init_db()
 if __name__ == "__main__":
     # SSL=off om zonder HTTPS te draaien (bv. achter een reverse proxy)
     ssl = None if os.environ.get("SSL", "adhoc") == "off" else "adhoc"
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5555)), ssl_context=ssl)
+    # host 0.0.0.0: luisteren op alle netwerkkaarten (nodig in een container en voor
+    # externe toegang). debug=False: geen reloader (die start 2 processen -> PID klopt niet).
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5555)),
+            ssl_context=ssl, debug=False)
