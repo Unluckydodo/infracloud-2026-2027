@@ -87,3 +87,15 @@ Stap 0 maakt een gewiste of nieuwe sandbox automatisch klaar (`server/fix_sandbo
 - **Geen router-regel voor 55555?** De login-app werkt dan via de standaard-NAT van het lab: https://10.10.20.180:8443 (router 8443 → server 443 → iptables → 5555). Het script toont dan ook de router-commando's voor 55555.
 
 Daarna volgen de stappen: venv-deployment, test, Docker-deployment, test, persistentie, database tonen en status (± 4 minuten). Op het einde staat "ALLES GESLAAGD" en de twee URL's.
+
+## Lab verwijderd? Nieuw lab maken + alles installeren
+```bash
+cd ~/infracloud-2026-2027/devnet
+git pull
+bash labvm/nieuw_lab.sh            # of: bash labvm/nieuw_lab.sh --pauze
+```
+1. Draait er al een lab op 10.10.20.180? Dan maakt het script geen nieuw lab en start het meteen `alles_uitvoeren.sh`.
+2. Anders vraagt het je **CML-gebruiker en -wachtwoord** (van je sandbox-reservering) en een **nieuw wachtwoord voor cisco** in het lab. Je typt ze zelf; ze komen niet in git.
+3. Het vult `lab/flask_lab.yaml` in met het IP, het wachtwoord, de SSH-sleutel van deze LABVM en het IP van de weer-API.
+4. Het importeert het lab in CML en start het: router-1 (NAT + Static PAT 2222/50505/55555/8080/8443), SW2, client-1 (Alpine) en ubuntu-te.
+5. Het wacht tot de server via de router bereikbaar is en voert daarna `alles_uitvoeren.sh` uit.
