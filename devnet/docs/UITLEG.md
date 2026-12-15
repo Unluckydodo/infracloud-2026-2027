@@ -319,8 +319,11 @@ server$ sudo docker logs --tail 20 flask-app                    # Docker
 **(a)**
 ```bash
 server$ ls -l ~/infracloud-2026-2027/devnet/server/
-server$ bash ~/infracloud-2026-2027/devnet/server/stop_venv.sh flask_app
-server$ chmod +x ~/infracloud-2026-2027/devnet/server/*.sh && ~/infracloud-2026-2027/devnet/server/status_server.sh
+server$ cp ~/infracloud-2026-2027/devnet/server/status_server.sh ~/test.sh   # testkopie
+server$ ls -l ~/test.sh ; ~/test.sh          # -rw-r--r-- -> "Permission denied"
+server$ bash ~/test.sh                       # werkt WEL zonder x-recht
+server$ chmod u+x ~/test.sh ; ls -l ~/test.sh ; ~/test.sh    # -rwxr--r-- -> werkt nu ook zo
+server$ rm ~/test.sh
 ```
 
 **(b)** Je ziet `-rw-r--r--` (geen x) of `-rwxr-xr-x` na `chmod +x`.
