@@ -68,3 +68,11 @@
 | Static PAT-regel weg | `show ip nat translations` zonder 50505 | `ip nat inside source static tcp 10.123.0.254 5050 interface Ethernet0/0 50505` |
 | venv-app gekilled | `ss` toont 5050 niet | `bash server/start_venv.sh flask_app` |
 | Pakket ontbreekt | log: `ModuleNotFoundError` | toevoegen aan `requirements.txt`, prep-script opnieuw / herbouwen |
+
+## Alles in één keer
+```bash
+cd ~/infracloud-2026-2027/devnet
+bash labvm/alles_uitvoeren.sh --pauze           # wacht op Enter na elke stap (handig tijdens de demo)
+bash labvm/alles_uitvoeren.sh --met-volume-rm   # ook volume verwijderen + backup terugzetten
+```
+Stappen: venv-deployment, test, Docker-deployment, test, persistentie, database tonen, status (± 3,5 minuten).
