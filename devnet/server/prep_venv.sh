@@ -31,8 +31,8 @@ done
 if [ -n "$ONTBREKEND" ]; then
     echo "      installeren:$ONTBREKEND"
     # apt-get update mag waarschuwingen geven (bv. geblokkeerde mirror in de sandbox)
-    sudo apt-get update -y || echo "      (waarschuwing: apt-get update gaf fouten, ga verder)"
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y $ONTBREKEND
+    sudo apt-get -o DPkg::Lock::Timeout=300 update -y || echo "      (waarschuwing: apt-get update gaf fouten, ga verder)"
+    sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y $ONTBREKEND
 else
     echo "      alles is al aanwezig - niets te installeren"
 fi

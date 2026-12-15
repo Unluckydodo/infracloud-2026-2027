@@ -19,7 +19,7 @@ source "$(dirname "$0")/config.sh"
 HIER="$(cd "$(dirname "$0")/.." && pwd)"   # lokale map devnet
 
 titel "1. Prep-script (Docker installeren, starten en testen)"
-scp -P "$SSH_PORT" "$HIER/server/prep_docker.sh" "$SSH_USER@$SERVER:prep_docker.sh"
+scp -o StrictHostKeyChecking=accept-new -P "$SSH_PORT" "$HIER/server/prep_docker.sh" "$SSH_USER@$SERVER:prep_docker.sh"
 ssh_tty "bash ~/prep_docker.sh"
 
 titel "2. Laatste versie ophalen uit GitHub"

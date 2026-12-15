@@ -69,10 +69,21 @@
 | venv-app gekilled | `ss` toont 5050 niet | `bash server/start_venv.sh flask_app` |
 | Pakket ontbreekt | log: `ModuleNotFoundError` | toevoegen aan `requirements.txt`, prep-script opnieuw / herbouwen |
 
-## Alles in één keer
+## Alles in één keer (ook op een gewiste sandbox)
+Op de LABVM (Ubuntu), eenmalig: `git clone https://github.com/Unluckydodo/infracloud-2026-2027.git`
 ```bash
 cd ~/infracloud-2026-2027/devnet
+git pull
 bash labvm/alles_uitvoeren.sh --pauze           # wacht op Enter na elke stap (handig tijdens de demo)
 bash labvm/alles_uitvoeren.sh --met-volume-rm   # ook volume verwijderen + backup terugzetten
+bash labvm/alles_uitvoeren.sh 10.10.20.181      # als router-1 een ander extern IP heeft
 ```
-Stappen: venv-deployment, test, Docker-deployment, test, persistentie, database tonen, status (± 3,5 minuten).
+Stap 0 maakt een gewiste of nieuwe sandbox automatisch klaar (`server/fix_sandbox.sh`):
+- **server bereikbaar?** Zo niet: VPN, lab gestart en IP controleren.
+- **SSH-sleutel:** een oude host-sleutel wordt vergeten. Staat er nog geen sleutel op de server, dan typ je één keer het wachtwoord van cisco.
+- **DNS:** 1.1.1.1 en 8.8.8.8 zijn geblokkeerd in de sandbox, dus het script stelt OpenDNS in. Anders werken git clone, apt en pip niet.
+- **apt:** security.ubuntu.com wordt vervangen door archive.ubuntu.com.
+- **Weer-API:** OpenDNS blokkeert api.open-meteo.com, dus het echte IP komt in /etc/hosts.
+- **Geen router-regel voor 55555?** De login-app werkt dan via de standaard-NAT van het lab: https://10.10.20.180:8443 (router 8443 → server 443 → iptables → 5555). Het script toont dan ook de router-commando's voor 55555.
+
+Daarna volgen de stappen: venv-deployment, test, Docker-deployment, test, persistentie, database tonen en status (± 4 minuten). Op het einde staat "ALLES GESLAAGD" en de twee URL's.

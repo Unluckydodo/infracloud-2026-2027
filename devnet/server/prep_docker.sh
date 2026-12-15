@@ -26,10 +26,10 @@ if command -v docker >/dev/null; then
     echo "      Docker is al geïnstalleerd: $(docker --version)"
 else
     echo "      Docker ontbreekt -> installeren (pakket docker.io)"
-    sudo apt-get update -y || echo "      (waarschuwing: apt-get update gaf fouten, ga verder)"
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
+    sudo apt-get -o DPkg::Lock::Timeout=300 update -y || echo "      (waarschuwing: apt-get update gaf fouten, ga verder)"
+    sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y docker.io
 fi
-command -v git >/dev/null || sudo apt-get install -y git
+command -v git >/dev/null || sudo apt-get -o DPkg::Lock::Timeout=300 install -y git
 
 echo "===== [prep_docker] 3. Docker-service activeren en starten"
 # enable = automatisch starten bij het booten, --now = ook nu meteen starten

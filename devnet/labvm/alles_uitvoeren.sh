@@ -1,18 +1,20 @@
 #!/bin/bash
 # ============================================================
-# alles_uitvoeren.sh - de volledige demo met één commando
-# Waar:   op de LABVM (of laptop met Git Bash), in de map devnet
-# Start:  bash labvm/alles_uitvoeren.sh                 -> alles na elkaar
-#         bash labvm/alles_uitvoeren.sh --pauze         -> wacht op Enter na elke stap
-#         bash labvm/alles_uitvoeren.sh --met-volume-rm -> ook het volume verwijderen
-#                                                         en de backup terugzetten
+# alles_uitvoeren.sh - de volledige demo met één commando, ook op een
+#                      gewiste of nieuwe sandbox
+# Waar:   LABVM (Ubuntu), in de map devnet van de repo
+# Start:  bash labvm/alles_uitvoeren.sh                  -> alles na elkaar
+#         bash labvm/alles_uitvoeren.sh --pauze          -> wacht op Enter na elke stap
+#         bash labvm/alles_uitvoeren.sh --met-volume-rm  -> ook volume verwijderen + backup terug
+#         bash labvm/alles_uitvoeren.sh 10.10.20.181     -> ander extern IP van de router
 # Stappen:
-#   1. Deel 1: deployment met venv        (deploy_venv.sh)
-#   2. Deel 1: testen van buitenaf        (test_e2e.sh, 13 tests)
-#   3. Deel 2: deployment met Docker      (deploy_docker.sh)
-#   4. Deel 2: testen van buitenaf        (test_e2e.sh, 13 tests)
-#   5. Persistente data                   (test_persistentie.sh)
-#   6. Gebruikers in de database          (show_db.sh)
+#   0. Voorbereiding: server bereikbaar? SSH-sleutel? DNS en weer-API in orde?
+#   1. Deel 1: deployment met venv          (deploy_venv.sh)
+#   2. Deel 1: testen van buitenaf          (test_e2e.sh, 13 tests)
+#   3. Deel 2: deployment met Docker        (deploy_docker.sh)
+#   4. Deel 2: testen van buitenaf          (test_e2e.sh, 13 tests)
+#   5. Persistente data                     (test_persistentie.sh)
+#   6. Gebruikers in de database            (show_db.sh)
 #   7. Status: server en GitHub vergelijken (status.sh)
 # set -e: stopt bij de eerste fout, zodat je meteen ziet welke stap faalt.
 # ============================================================
@@ -20,7 +22,6 @@ set -e
 
 # Altijd vanuit de map devnet werken, waar je het script ook start
 cd "$(dirname "$0")/.."
-source labvm/config.sh
 
 PAUZE=0
 PERS_OPTIE=""
@@ -28,8 +29,10 @@ for arg in "$@"; do
     case "$arg" in
         --pauze)         PAUZE=1 ;;
         --met-volume-rm) PERS_OPTIE="--met-volume-rm" ;;
+        [0-9]*.*)        export SERVER="$arg" ROUTER_IP="$arg" ;;   # een IP-adres
     esac
 done
+source labvm/config.sh
 
 START=$(date +%s)
 stap() {
@@ -40,8 +43,68 @@ stap() {
     if [ "$PAUZE" = 1 ]; then read -r -p "Druk op Enter om te starten..." _; fi
 }
 
+# ------------------------------------------------------------
+stap "0/7  Voorbereiding (sandbox mag volledig gewist zijn)"
+
+titel "0a. Is de server bereikbaar op $SERVER:$SSH_PORT?"
+if ! timeout 5 bash -c "echo > /dev/tcp/$SERVER/$SSH_PORT" 2>/dev/null; then
+    echo "      FOUT: geen verbinding. Controleer:"
+    echo "      - staat de VPN naar de DevNet-sandbox aan?"
+    echo "      - is het lab in CML gestart (router-1 en ubuntu-te groen)?"
+    echo "      - is $SERVER het externe IP van router-1? (anders: bash $0 <IP>)"
+    exit 1
+fi
+echo "      OK"
+
+titel "0b. Inloggen zonder wachtwoord (SSH-sleutel)"
+ssh_test() { ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new \
+                 -p "$SSH_PORT" "$SSH_USER@$SERVER" true 2>&1; }
+if UIT=$(ssh_test); then
+    echo "      OK: sleutel werkt al"
+else
+    if echo "$UIT" | grep -q "IDENTIFICATION HAS CHANGED"; then
+        # nieuwe sandbox = nieuwe server = nieuwe host-sleutel -> oude vergeten
+        echo "      nieuwe server: oude host-sleutel verwijderen uit known_hosts"
+        ssh-keygen -R "[$SERVER]:$SSH_PORT" >/dev/null 2>&1
+    fi
+    if ! ssh_test >/dev/null; then
+        echo "      nog geen sleutel op de server: typ hieronder ÉÉN keer het wachtwoord van $SSH_USER"
+        bash labvm/setup_ssh_key.sh
+    fi
+    echo "      OK: inloggen zonder wachtwoord werkt"
+fi
+
+titel "0c. Sandbox in orde brengen (DNS, apt, weer-API, poort 443)"
+# Het IP van de weer-API opzoeken op de LABVM (hier werkt DNS wel normaal)
+METEO_IP=$(getent ahostsv4 api.open-meteo.com 2>/dev/null | awk 'NR==1{print $1}' || true)
+# lukt niet (bv. DNS van de VPN)? -> publieke DNS-server 1.1.1.1 vragen
+[ -n "$METEO_IP" ] || METEO_IP=$(nslookup api.open-meteo.com 1.1.1.1 2>/dev/null | tr -d '\r' \
+    | awk '/^Name:/{f=1} f' | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -1 || true)
+[ -n "$METEO_IP" ] || METEO_IP=188.40.99.226     # laatst gekende adres (december 2026)
+echo "      api.open-meteo.com = ${METEO_IP:-niet gevonden}"
+scp -q -o StrictHostKeyChecking=accept-new -P "$SSH_PORT" server/fix_sandbox.sh "$SSH_USER@$SERVER:fix_sandbox.sh"
+ssh_tty "bash ~/fix_sandbox.sh $METEO_IP --redirect-443"
+
+# ------------------------------------------------------------
 stap "1/7  Deel 1 - deployment met venv"
 bash labvm/deploy_venv.sh
+
+titel "Welke externe poort heeft de login-app?"
+if curl -sk -m 10 -o /dev/null "https://$ROUTER_IP:$EXT_LOGIN_PORT/health"; then
+    echo "      OK: router stuurt $EXT_LOGIN_PORT door (Static PAT)"
+elif curl -sk -m 10 -o /dev/null "https://$ROUTER_IP:8443/health"; then
+    export EXT_LOGIN_PORT=8443
+    echo "      LET OP: router-1 heeft nog geen regel voor 55555."
+    echo "      De login-app werkt nu via de standaard-NAT van het lab: https://$ROUTER_IP:8443"
+    echo "      (8443 -> server 443 -> 5555). Voor 55555 typ je op de console van router-1:"
+    echo "        enable"
+    echo "        configure terminal"
+    echo "        ip nat inside source static tcp 10.123.0.254 5555 interface Ethernet0/0 55555"
+    echo "        end"
+    echo "        write memory"
+else
+    echo "      FOUT: de login-app is van buitenaf niet bereikbaar"; exit 1
+fi
 
 stap "2/7  Deel 1 - testen van buitenaf (http://$ROUTER_IP:$EXT_APP_PORT, https://$ROUTER_IP:$EXT_LOGIN_PORT)"
 sh labvm/test_e2e.sh "$ROUTER_IP" "$EXT_APP_PORT" "$EXT_LOGIN_PORT"
