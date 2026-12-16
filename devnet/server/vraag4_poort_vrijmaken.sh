@@ -20,6 +20,7 @@ pauze() { echo; read -rp ">>> Enter voor de volgende stap..." _; echo; }
 if [ "${1:-}" = "docker" ]; then
     echo "== Terug naar Docker: venv-apps stoppen, containers starten"
     bash "$CODE_DIR/server/stop_venv.sh" all || true
+    bash "$CODE_DIR/server/stop_containers.sh" || true   # draaien ze al? eerst weg (geen naamconflict)
     bash "$CODE_DIR/server/run_containers.sh"
     sudo docker ps
     exit 0
