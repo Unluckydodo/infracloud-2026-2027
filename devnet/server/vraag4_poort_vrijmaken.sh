@@ -6,6 +6,8 @@
 # Waar:   CML-server ubuntu-te (venv-apps moeten draaien)
 # Start:  bash ~/infracloud-2026-2027/devnet/server/vraag4_poort_vrijmaken.sh
 # Na elke stap wacht het script op Enter, zodat je kunt uitleggen.
+# Draaien de venv-apps niet, dan zet het script ze eerst zelf klaar.
+# Na de demo terug naar Docker:  bash .../vraag4_poort_vrijmaken.sh docker
 # ============================================================
 set -e
 
@@ -14,14 +16,28 @@ PIDFILE="$HOME/flask_data/run/flask_app.pid"
 
 pauze() { echo; read -rp ">>> Enter voor de volgende stap..." _; echo; }
 
+# Keuze "docker": na de demo terug naar de Docker-versie
+if [ "${1:-}" = "docker" ]; then
+    echo "== Terug naar Docker: venv-apps stoppen, containers starten"
+    bash "$CODE_DIR/server/stop_venv.sh" all || true
+    bash "$CODE_DIR/server/run_containers.sh"
+    sudo docker ps
+    exit 0
+fi
+
+# Klaarzetten: draaien de venv-apps niet (bv. Docker draait), dan eerst omschakelen
+if [ ! -f "$PIDFILE" ] || ! kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    echo "== Voorbereiding: venv-apps draaien niet -> Docker stoppen en venv-apps starten"
+    bash "$CODE_DIR/server/stop_containers.sh" || true
+    bash "$CODE_DIR/server/start_venv.sh" flask_app
+    bash "$CODE_DIR/server/start_venv.sh" flask_app_login
+    sleep 3
+    echo
+fi
+
 echo "== Stap 1: welk proces luistert op 5050 en 5555?"
 echo "\$ ss -lntp | grep -E '5050|5555'"
 ss -lntp | grep -E '5050|5555' || true
-if ! ss -lntp | grep -q ':5050 '; then
-    echo "Poort 5050 is niet in gebruik: start eerst de venv-app:"
-    echo "  bash $CODE_DIR/server/start_venv.sh flask_app"
-    exit 1
-fi
 pauze
 
 echo "== Stap 2: PID uit het PID-bestand van mijn script controleren"
@@ -57,3 +73,4 @@ bash "$CODE_DIR/server/start_venv.sh" flask_app
 sleep 2
 ss -lntp | grep -E '5050|5555'
 echo "-> Beide apps draaien weer. Klaar."
+echo "   Terug naar Docker: bash $CODE_DIR/server/vraag4_poort_vrijmaken.sh docker"
